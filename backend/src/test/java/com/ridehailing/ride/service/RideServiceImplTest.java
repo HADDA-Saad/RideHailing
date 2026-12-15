@@ -61,6 +61,7 @@ class RideServiceImplTest {
         when(riderRepo.findByUserId(42L)).thenReturn(Optional.of(rider));
         rideRepoEchoesSaved();
 
+        when(driverRepo.existsById(10L)).thenReturn(true);
         Ride result = service.requestRide(10L, 42L);
 
         verify(rideRepo).save(result);
@@ -114,22 +115,24 @@ class RideServiceImplTest {
         verify(rideRepo).findByRiderId(7L);
     }
 
-    @ParameterizedTest(name = "a {0} ride can still be completed")
-    @EnumSource(value = RideStatus.class,
-            names = {"WAITING", "ACTIVE", "COMPLETED", "CANCELLED"})
-    @DisplayName("KNOWN ISSUE completeRide: any status can be completed, with notransition rules")
-    void completeRide_acceptsAnyStartingStatus_knownIssue(RideStatus startingStatus
-    ) {
-        Ride ride = rideWithStatus(startingStatus);
-        when(rideRepo.findById(1L)).thenReturn(Optional.of(ride));
-        rideRepoEchoesSaved();
+    @ParameterizedTest
+    @EnumSource(RideStatus.class)
+    void onlyActiveRidesCanBeCompleted(RideStatus status) {
+        Ride ride = rideWithStatus(status);
+        when(rideRepo.lockById(1L)).thenReturn(Optional.of(ride));
         Driver driver = new Driver();
         driver.setId(ride.getDriverId());
         when(driverRepo.findByUserId(42L)).thenReturn(Optional.of(driver));
-        Ride result = service.completeRide(1L, 42L);
-        assertThat(result.getStatus()).isEqualTo(RideStatus.COMPLETED);
+        if (status == RideStatus.ACTIVE) {
+            rideRepoEchoesSaved();
+            assertThat(service.completeRide(1L, 42L).getStatus()).isEqualTo(RideStatus.COMPLETED);
+        } else {
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> service.completeRide(1L, 42L));
+            assertThat(ride.getStatus()).isEqualTo(status);
+            verify(rideRepo, never()).save(any());
+        }
     }
-
 
     @Test
     void statusQueriesAreScopedToCallerProfile() {

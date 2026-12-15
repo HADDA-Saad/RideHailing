@@ -102,7 +102,7 @@ class DriverLocationServiceImplTest {
 
         assertThatThrownBy(() -> service.getLatest(7L))
                 .isInstanceOf(RuntimeException.class)
-                .hasMessage("Location not found");
+                .hasMessageContaining("Location not found");
         verify(valueOps, never()).set(anyString(), anyString(), any(Duration.class)
         );
     }

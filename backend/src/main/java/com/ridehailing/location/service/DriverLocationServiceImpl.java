@@ -40,6 +40,10 @@ public class DriverLocationServiceImpl implements DriverLocationService {
         return repo.save(location);
     }
 
+    public DriverLocation getLatestForDriver(Long driverId, Long userId) {
+        return getLatest(requireOwnDriverId(driverId, userId));
+    }
+
     public DriverLocation getLatest(Long driverId) {
         String key = "driver:latest:" + driverId;
         String cached = redisTemplate.opsForValue().get(key);
@@ -53,7 +57,7 @@ public class DriverLocationServiceImpl implements DriverLocationService {
         System.out.println("[DB] Fetched DriverLocation for driver " + driverId + " from POSTGRESQL");
         DriverLocation location = repo
                 .findTopByDriverIdOrderByTimestampDesc(driverId)
-                .orElseThrow(() -> new RuntimeException("Location not found"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Location not found"));
         try {
             redisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(location), Duration.ofHours(24));
         } catch (Exception ignored) {

@@ -1,72 +1,32 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { setUnauthorizedHandler } from '../api/httpClient';
-import type { Role } from '../api/types';
+import { useEffect, useState, type ReactNode } from 'react';
+import { RequestError, setUnauthorizedHandler } from '../api/httpClient';
+import type { SessionUser } from '../api/types';
 import { authService } from '../services/authService';
-import { AuthContext, type AuthContextValue } from './AuthContext';
-import { sessionStore } from './sessionStore';
+import { AuthContext } from './AuthContext';
+import { clearLegacySession } from './sessionStore';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [initializing, setInitializing] = useState(true);
-  const [role, setRole] = useState<Role | null>(null);
-  const [userId, setUserId] = useState<number | null>(null);
-
-  const clearSession = useCallback(() => {
-    sessionStore.clear();
-    setRole(null);
-    setUserId(null);
-  }, []);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = sessionStore.load();
-    if (saved) {
-      setRole(saved.role);
-      setUserId(saved.userId);
-    }
-    setInitializing(false);
-
-    setUnauthorizedHandler(() => clearSession());
-  }, [clearSession]);
-
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await authService.login({ email, password });
-    sessionStore.save({ token: res.token, role: res.role, userId: res.userId });
-    setRole(res.role);
-    setUserId(res.userId);
+    let active = true;
+    clearLegacySession();
+    setUnauthorizedHandler(() => setUser(null));
+    authService.me()
+      .then((session) => { if (active) setUser(session); })
+      .catch((failure: RequestError) => {
+        if (active && failure.status !== 401) setError(failure.message);
+      })
+      .finally(() => { if (active) setInitializing(false); });
+    return () => {
+      active = false;
+      setUnauthorizedHandler();
+    };
   }, []);
 
-  const register = useCallback(
-    async (
-      newRole: Role,
-      data: { email: string; password: string; name: string; phone: string },
-    ) => {
-      await authService.register(newRole, data);
-      await login(data.email, data.password);
-    },
-    [login],
-  );
-
-  const logout = useCallback(async () => {
-    try {
-      await authService.logout();
-    } catch {
-      // Even if the server call fails, we still clear local state below.
-    } finally {
-      clearSession();
-    }
-  }, [clearSession]);
-
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      initializing,
-      isAuthenticated: role !== null,
-      role,
-      userId,
-      login,
-      register,
-      logout,
-    }),
-    [initializing, role, userId, login, register, logout],
-  );
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ initializing, user, role: user?.role ?? null, error }}>
+    {children}
+  </AuthContext.Provider>;
 }

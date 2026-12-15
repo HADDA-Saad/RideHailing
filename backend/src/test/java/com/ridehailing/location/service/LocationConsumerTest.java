@@ -29,20 +29,21 @@ class LocationConsumerTest {
 
     private static final String PAYLOAD = "{\"driverId\":7,\"latitude\":36,\"longitude\":3}";
     private static final String KEY = "driver:latest:7";
-    private static final String WS_TOPIC = "/topic/driver-locations";
+    private static final String WS_TOPIC = "/queue/driver-location";
 
     @Mock DriverLocationService service;
     @Mock RedisTemplate<String, String> redisTemplate;
     @Mock ValueOperations<String, String> valueOps;
     @Mock SimpMessagingTemplate messagingTemplate;
     @Mock LocationProducer producer;
+    @Mock LocationRecipients recipients;
     @Captor ArgumentCaptor<String> jsonCaptor;
     ObjectMapper objectMapper = JsonMapper.builder().build();
     LocationConsumer consumer;
     @BeforeEach
     void setUp() {
         consumer = new LocationConsumer(service, redisTemplate, objectMapper,
-                messagingTemplate, producer);
+                messagingTemplate, producer, recipients);
     }
     private DriverLocation savedLocation() {
         DriverLocation loc = new DriverLocation();
@@ -62,18 +63,20 @@ class LocationConsumerTest {
     @DisplayName("consume: save, then cache, then broadcast -- in that order -- and never the DLQ")
     void consume_runsStepsInOrder_andNeverUsesDlq() {
         saveSucceeds();
+        org.mockito.Mockito.lenient().when(recipients.forDriver(7L)).thenReturn(java.util.Set.of(42L));
         consumer.consume(PAYLOAD);
         String cachedJson = objectMapper.writeValueAsString(savedLocation());
         InOrder order = inOrder(service, valueOps, messagingTemplate);
         order.verify(service).saveLocation(7L, 36.0, 3.0);
         order.verify(valueOps).set(eq(KEY),eq(cachedJson), eq(Duration.ofHours(24)));
-        order.verify(messagingTemplate).convertAndSend(WS_TOPIC, PAYLOAD);
+        order.verify(messagingTemplate).convertAndSendToUser("42", WS_TOPIC, PAYLOAD);
         verify(producer, never()).publishToDlq(anyString());
     }
     @Test
     @DisplayName("consume: caches the SAVED entity (with its id) under driver: latest:{id} for 24 hours")
     void consume_cachesSavedEntity() {
         saveSucceeds();
+        org.mockito.Mockito.lenient().when(recipients.forDriver(7L)).thenReturn(java.util.Set.of(42L));
         consumer.consume(PAYLOAD);
         verify(valueOps).set(eq(KEY), jsonCaptor.capture(), eq(Duration.ofHours(24)));
         DriverLocation cached = objectMapper.readValue(jsonCaptor.getValue(), DriverLocation.class);
@@ -102,8 +105,9 @@ class LocationConsumerTest {
     @DisplayName("consume: broadcasts the raw payload to /topic/driver-locations")
     void consume_broadcastsRawPayload() {
         saveSucceeds();
+        org.mockito.Mockito.lenient().when(recipients.forDriver(7L)).thenReturn(java.util.Set.of(42L));
         consumer.consume(PAYLOAD);
-        verify(messagingTemplate).convertAndSend(WS_TOPIC, PAYLOAD);
+        verify(messagingTemplate).convertAndSendToUser("42", WS_TOPIC, PAYLOAD);
     }
 
 

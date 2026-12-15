@@ -1,141 +1,42 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import type { Role } from '../api/types';
 import { useAuth } from '../auth/useAuth';
-import { Alert } from '../components/Alert';
-import { Button } from '../components/Button';
-import { TextField } from '../components/TextField';
-
-interface FormValues {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-  role: Role;
-}
-
-const EMPTY_FORM: FormValues = {
-  name: '',
-  email: '',
-  phone: '',
-  password: '',
-  role: 'RIDER',
-};
+import { authService } from '../services/authService';
 
 export function RegisterPage() {
-  const { register } = useAuth();
-  const navigate = useNavigate();
+  const { user, initializing } = useAuth();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  if (initializing) return <p>Checking your session?</p>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.onboardingCompleted) return <Navigate to="/dashboard" replace />;
 
-  const [form, setForm] = useState<FormValues>(EMPTY_FORM);
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  function updateField<K extends keyof FormValues>(key: K, value: FormValues[K]) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }
-
-  async function handleSubmit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
-
-    if (form.password.length < 8) {
-      setError('Password must be at least 8 characters.');
-      return;
-    }
-
-    setSubmitting(true);
+    const fields = new FormData(event.currentTarget);
+    setPending(true);
+    setError('');
     try {
-      await register(form.role, {
-        email: form.email,
-        password: form.password,
-        name: form.name,
-        phone: form.phone,
+      await authService.onboard(fields.get('role') as Role, {
+        name: String(fields.get('name')), phone: String(fields.get('phone')),
       });
-      navigate('/dashboard', { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed.');
-    } finally {
-      setSubmitting(false);
+      authService.login();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save your profile.');
+      setPending(false);
     }
   }
 
-  return (
-    <div className="auth-card">
-      <h1>Create your account</h1>
-      <p className="auth-card__subtitle">Join RideHailing as a rider or a driver.</p>
-
-      <form onSubmit={handleSubmit} noValidate>
-        <Alert kind="error" message={error} />
-
-        <div className="field">
-          <span className="field__label">I am a</span>
-          <div className="role-toggle">
-            <label>
-              <input
-                type="radio"
-                name="role"
-                value="RIDER"
-                checked={form.role === 'RIDER'}
-                onChange={() => updateField('role', 'RIDER')}
-              />
-              Rider
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="role"
-                value="DRIVER"
-                checked={form.role === 'DRIVER'}
-                onChange={() => updateField('role', 'DRIVER')}
-              />
-              Driver
-            </label>
-          </div>
-        </div>
-
-        <TextField
-          id="name"
-          label="Full name"
-          autoComplete="name"
-          value={form.name}
-          onChange={(e) => updateField('name', e.target.value)}
-          required
-        />
-        <TextField
-          id="email"
-          label="Email"
-          type="email"
-          autoComplete="email"
-          value={form.email}
-          onChange={(e) => updateField('email', e.target.value)}
-          required
-        />
-        <TextField
-          id="phone"
-          label="Phone"
-          autoComplete="tel"
-          value={form.phone}
-          onChange={(e) => updateField('phone', e.target.value)}
-          required
-        />
-        <TextField
-          id="password"
-          label="Password (min 8 characters)"
-          type="password"
-          autoComplete="new-password"
-          value={form.password}
-          onChange={(e) => updateField('password', e.target.value)}
-          required
-        />
-
-        <Button type="submit" loading={submitting}>
-          Create account
-        </Button>
-      </form>
-
-      <p className="auth-card__footer">
-        Already have an account? <Link to="/login">Log in</Link>
-      </p>
-    </div>
-  );
+  return <main className="auth-card">
+    <h1>Set up your profile</h1>
+    <p>{user.email}</p>
+    {error && <p role="alert">{error}</p>}
+    <form onSubmit={submit}>
+      <label>Account type <select name="role"><option value="RIDER">Rider</option><option value="DRIVER">Driver</option></select></label>
+      <label>Name <input name="name" required maxLength={120} autoComplete="name" /></label>
+      <label>Phone <input name="phone" type="tel" required maxLength={40} autoComplete="tel" /></label>
+      <button className="button" disabled={pending}>Save profile</button>
+    </form>
+  </main>;
 }

@@ -1,13 +1,19 @@
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
+import { useState } from 'react';
+import { authService } from '../services/authService';
 import { useAuth } from '../auth/useAuth';
 
 export function AppLayout() {
-  const { role, logout } = useAuth();
-  const navigate = useNavigate();
+  const { role } = useAuth();
+  const [error, setError] = useState('');
 
   async function handleLogout() {
-    await logout();
-    navigate('/login', { replace: true });
+    setError('');
+    try {
+      await authService.logout();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not sign out.');
+    }
   }
 
   return (
@@ -22,6 +28,7 @@ export function AppLayout() {
         </div>
       </header>
       <main className="shell__main">
+        {error && <p role="alert">{error}</p>}
         <Outlet />
       </main>
     </div>

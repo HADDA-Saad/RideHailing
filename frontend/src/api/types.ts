@@ -1,26 +1,10 @@
 export type Role = 'RIDER' | 'DRIVER';
 
-export interface LoginRequest {
-  email: string;
-  password: string;
-}
-
-export interface LoginResponse {
-  token: string;
-  userId: number;
-  role: Role;
-}
-
-export interface RegisterRequest {
-  email: string;
-  password: string;
-  name: string;
-  phone: string;
-}
-
-export interface RegisterResponse {
+export interface SessionUser {
   userId: number;
   email: string;
+  role: Role | null;
+  onboardingCompleted: boolean;
 }
 
 export interface RiderProfile {

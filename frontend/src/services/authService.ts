@@ -1,27 +1,30 @@
-import { httpClient } from '../api/httpClient';
-import type {
-  LoginRequest,
-  LoginResponse,
-  RegisterRequest,
-  RegisterResponse,
-  Role,
-} from '../api/types';
+import { getCsrf, httpClient } from '../api/httpClient';
+import type { Role, SessionUser } from '../api/types';
 
 export const authService = {
-  // Paths match Spring; the client's /api base URL is stripped by the proxy.
-  async login(payload: LoginRequest): Promise<LoginResponse> {
-    const { data } = await httpClient.post<LoginResponse>('/api/auth/login', payload);
-    return data;
+  async me(): Promise<SessionUser> {
+    return (await httpClient.get<SessionUser>('/me')).data;
   },
 
-  async register(role: Role, payload: RegisterRequest): Promise<RegisterResponse> {
-    const path =
-      role === 'DRIVER' ? '/api/auth/register/driver' : '/api/auth/register/rider';
-    const { data } = await httpClient.post<RegisterResponse>(path, payload);
-    return data;
+  async onboard(role: Role, profile: { name: string; phone: string }): Promise<void> {
+    await httpClient.post('/onboarding/' + role.toLowerCase(), profile);
+  },
+
+  login(): void {
+    window.location.assign('/oauth2/authorization/keycloak');
   },
 
   async logout(): Promise<void> {
-    await httpClient.post('/api/auth/logout');
+    const csrf = await getCsrf();
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/logout';
+    const field = document.createElement('input');
+    field.type = 'hidden';
+    field.name = csrf.parameterName;
+    field.value = csrf.token;
+    form.append(field);
+    document.body.append(form);
+    form.submit();
   },
 };

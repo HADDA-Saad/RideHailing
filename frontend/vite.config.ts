@@ -19,9 +19,13 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/oauth2': 'http://localhost:8080',
+      '/login/oauth2': 'http://localhost:8080',
+      '/logout': 'http://localhost:8080',
+      '/ws': { target: 'http://localhost:8080', ws: true },
       '/api': {
         target: 'http://localhost:8080',
-        changeOrigin: true,
+        changeOrigin: false,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },

@@ -15,11 +15,14 @@ public class User {
     @Column(unique = true, nullable = false)
     private String email;
 
-    @Column(nullable = false)
-    private String password; // bcrypt hash only
+    @Column
+    private String password; // Retained for legacy recovery only.
+    private String issuer;
+    private String externalSubject;
+    private boolean onboardingComplete;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column
     private Role role;
 
 

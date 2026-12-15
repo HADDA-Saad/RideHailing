@@ -21,4 +21,5 @@ public interface RideService {
     Ride completeRide(Long id, Long authenticatedUserId);
     @PreAuthorize("hasAnyRole('RIDER', 'DRIVER')")
     List<Ride> findByStatus(RideStatus status, Long userId, Role role);
+    java.util.List<Long> activeRiderUserIds(Long driverId);
 }

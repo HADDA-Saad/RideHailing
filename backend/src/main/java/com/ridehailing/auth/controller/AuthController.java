@@ -1,56 +1,56 @@
 package com.ridehailing.auth.controller;
 
-import com.ridehailing.auth.dto.LoginRequest;
-import com.ridehailing.auth.dto.LoginResponse;
-import com.ridehailing.auth.dto.RegisterDriverRequest;
-import com.ridehailing.auth.dto.RegisterRiderRequest;
-import com.ridehailing.auth.dto.RegisterResponse;
-import com.ridehailing.auth.service.AuthService;
+import com.ridehailing.auth.model.Role;
+import com.ridehailing.auth.security.AuthenticatedUser;
+import com.ridehailing.auth.security.SessionValidation;
+import com.ridehailing.auth.service.OnboardingService;
+import jakarta.servlet.http.*;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/auth")
 public class AuthController {
+    private final OnboardingService onboarding;
+    private final SessionValidation sessions;
 
-    private final AuthService authService;
-
-    public AuthController(AuthService authService) {
-        this.authService = authService;
+    public AuthController(OnboardingService onboarding, SessionValidation sessions) {
+        this.onboarding = onboarding;
+        this.sessions = sessions;
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ResponseEntity.ok(authService.login(request));
+    @GetMapping("/csrf")
+    public ResponseEntity<CsrfMetadata> csrf(CsrfToken token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new CsrfMetadata(token.getHeaderName(), token.getParameterName(), token.getToken()));
     }
 
-    @PostMapping("/logout")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(@RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
-        if (authorization != null && authorization.startsWith("Bearer ")) {
-            authService.logout(authorization.substring(7));
-        }
+    @GetMapping("/me")
+    public ResponseEntity<SessionUser> me(@AuthenticationPrincipal AuthenticatedUser user) {
+        Role role = user.getAuthorities().stream().findFirst()
+                .map(authority -> Role.valueOf(authority.getAuthority().substring(5))).orElse(null);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new SessionUser(user.userId(), user.getEmail(), role, role != null));
     }
 
-    @PostMapping("/register/rider")
-    @ResponseStatus(HttpStatus.CREATED)
-    public RegisterResponse registerRider(@Valid @RequestBody RegisterRiderRequest request) {
-        Long userId = authService.registerRider(request);
-        return new RegisterResponse(userId, request.email());
+    @PostMapping({"/onboarding/rider", "/onboarding/driver"})
+    public ResponseEntity<Void> onboard(@Valid @RequestBody Profile form, @AuthenticationPrincipal AuthenticatedUser user,
+            Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        Role role = request.getServletPath().endsWith("/rider") ? Role.RIDER : Role.DRIVER;
+        onboarding.onboard(user.userId(), role, form.name().strip(), form.phone().strip());
+        sessions.logout(request, response, authentication);
+        new SecurityContextLogoutHandler().logout(request, response, authentication);
+        return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/register/driver")
-    @ResponseStatus(HttpStatus.CREATED)
-    public RegisterResponse registerDriver(@Valid @RequestBody RegisterDriverRequest request) {
-        Long userId = authService.registerDriver(request);
-        return new RegisterResponse(userId, request.email());
-    }
+    record SessionUser(Long userId, String email, Role role, boolean onboardingCompleted) {}
+    record CsrfMetadata(String headerName, String parameterName, String token) {}
+    record Profile(@NotBlank @Size(max = 120) String name, @NotBlank @Size(max = 40) String phone) {}
 }

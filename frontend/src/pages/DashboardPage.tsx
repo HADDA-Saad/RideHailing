@@ -1,3 +1,4 @@
+import { subscribeToLocations, type DriverLocation } from '../services/locationSocket';
 import { useEffect, useState } from 'react';
 import type { DriverProfile, Profile } from '../api/types';
 import { useAuth } from '../auth/useAuth';
@@ -7,6 +8,19 @@ import { profileService } from '../services/profileService';
 
 export function DashboardPage() {
   const { role } = useAuth();
+  const [location, setLocation] = useState<DriverLocation | null>(null);
+  const [live, setLive] = useState(true);
+  const [connection, setConnection] = useState(0);
+
+  useEffect(() => {
+    if (!role) return;
+    setLocation(null);
+    setLive(true);
+    return subscribeToLocations(setLocation, () => {
+      setLocation(null);
+      setLive(false);
+    });
+  }, [role, connection]);
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,7 +52,7 @@ export function DashboardPage() {
     };
   }, [role]);
 
-  if (loading) return <Spinner label="Loading your profile…" />;
+  if (loading) return <Spinner label="Loading your profileâ€¦" />;
   if (error) return <Alert kind="error" message={error} />;
   if (!profile) return null;
 
@@ -48,7 +62,9 @@ export function DashboardPage() {
   return (
     <section className="dashboard">
       <div className="dashboard__greeting">
-        <h1>Hello, {profile.name.split(' ')[0]} 👋</h1>
+        {!live && <button className="button" onClick={() => setConnection(connection + 1)}>Reconnect live location</button>}
+      {location && <p>Driver {location.driverId} location {location.latitude}, {location.longitude}</p>}
+      <h1>Hello, {profile.name.split(' ')[0]} ðŸ‘‹</h1>
         <p>Here is your account overview.</p>
       </div>
 

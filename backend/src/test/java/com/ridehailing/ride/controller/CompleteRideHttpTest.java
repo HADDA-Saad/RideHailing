@@ -1,6 +1,7 @@
 package com.ridehailing.ride.controller;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 
 import com.ridehailing.auth.config.SecurityConfig;
 import com.ridehailing.auth.security.*;
@@ -31,8 +32,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = RideController.class, properties = {
-        "jwt.secret=RkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkY=", "jwt.expiration=60000"})
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class, JwtService.class,
+        "BFF_SECRET=test-client", "PROVISIONING_SECRET=test-service"})
+@Import({SecurityConfig.class,
         RestAccessDeniedHandler.class, RestAuthenticationEntryPoint.class, RideServiceImpl.class})
 class CompleteRideHttpTest {
     private MockMvc mvc;
@@ -41,15 +42,46 @@ class CompleteRideHttpTest {
     void setUp(WebApplicationContext context) {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
-    @Autowired JwtService jwt;
+    @MockitoBean com.ridehailing.auth.service.IdentityService identities;
+    @MockitoBean RedisOidcSessions oidc;
+    @org.springframework.boot.test.context.TestConfiguration
+    static class TestValidation {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        RedisAuthorizedClients browserClients() {
+            return mock(RedisAuthorizedClients.class);
+        }
+
+        @org.springframework.context.annotation.Bean
+        SessionValidation validation() {
+            var validation = mock(SessionValidation.class);
+        when(validation.filter()).thenReturn(new org.springframework.web.filter.OncePerRequestFilter() {
+            @Override
+            protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest req,
+                    jakarta.servlet.http.HttpServletResponse res, jakarta.servlet.FilterChain chain)
+                    throws java.io.IOException, jakarta.servlet.ServletException {
+                chain.doFilter(req, res);
+            }
+        });
+            return validation;
+        }
+    }
     @MockitoBean DriverRepository drivers;
     @MockitoBean RideRepository rides;
     @MockitoBean RiderRepository riders;
-    @MockitoBean TokenDenylistService denylist;
+
 
     private MockHttpServletRequestBuilder requestAs(String role) {
-        String token = jwt.generateToken("member@example.test", 42L, role);
-        return patch("/rides/9/complete").header("Authorization", "Bearer " + token);
+        return patch("/rides/9/complete").with(asUser(role)).with(csrf());
+    }
+
+    private org.springframework.test.web.servlet.request.RequestPostProcessor asUser(String role) {
+        var token = org.springframework.security.oauth2.core.oidc.OidcIdToken.withTokenValue("test")
+                .subject("test-subject").build();
+        var user = new AuthenticatedUser(42L,
+                java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + role)), token);
+        return authentication(new org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken(
+                user, user.getAuthorities(), "keycloak"));
     }
 
     private void driverProfile() {
@@ -63,7 +95,8 @@ class CompleteRideHttpTest {
         ride.setId(9L);
         ride.setDriverId(driverId);
         ride.setStatus(RideStatus.ACTIVE);
-        when(rides.findById(9L)).thenReturn(Optional.of(ride));
+        lenient().when(rides.findById(9L)).thenReturn(Optional.of(ride));
+        lenient().when(rides.lockById(9L)).thenReturn(Optional.of(ride));
         return ride;
     }
 
@@ -98,7 +131,7 @@ class CompleteRideHttpTest {
     void missingRideIsNotFound() throws Exception {
         driverProfile();
         mvc.perform(requestAs("DRIVER")).andExpect(status().isNotFound());
-        verify(rides).findById(9L);
+        verify(rides).lockById(9L);
         verify(rides, never()).save(any());
     }
 
@@ -110,33 +143,45 @@ class CompleteRideHttpTest {
 
     @Test
     void missingAuthenticationIsUnauthorized() throws Exception {
-        mvc.perform(patch("/rides/9/complete")).andExpect(status().isUnauthorized())
+        mvc.perform(patch("/rides/9/complete").with(csrf())).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Authentication required"));
         verifyNoInteractions(drivers, rides);
     }
 
     @Test
     void invalidAuthenticationIsUnauthorized() throws Exception {
-        mvc.perform(patch("/rides/9/complete").header("Authorization", "Bearer invalid"))
+        mvc.perform(patch("/rides/9/complete").header("Authorization", "Bearer invalid").with(csrf()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Authentication required"));
         verifyNoInteractions(drivers, rides);
     }
 
     @Test
+    void authenticatedMutationRequiresCsrf() throws Exception {
+        mvc.perform(patch("/rides/9/complete").with(asUser("DRIVER"))).andExpect(status().isForbidden());
+        verifyNoInteractions(drivers, rides);
+    }
+
+    @Test
+    void cancelledRideCannotBeCompleted() throws Exception {
+        driverProfile();
+        assignedTo(7L).setStatus(RideStatus.CANCELLED);
+        mvc.perform(requestAs("DRIVER")).andExpect(status().isConflict());
+        verify(rides, never()).save(any());
+    }
+
+    @Test
     void driverCanReadTheirRideThroughTheSecurityChain() throws Exception {
         driverProfile();
         assignedTo(7L);
-        String token = jwt.generateToken("driver@example.test", 42L, "DRIVER");
-        mvc.perform(get("/rides/9").header("Authorization", "Bearer " + token))
+        mvc.perform(get("/rides/9").with(asUser("DRIVER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.driverId").value(7));
     }
 
     @Test
     void driverHistoryRequiresAuthenticationAndDriverRole() throws Exception {
         mvc.perform(get("/rides/driver/7")).andExpect(status().isUnauthorized());
-        String token = jwt.generateToken("rider@example.test", 42L, "RIDER");
-        mvc.perform(get("/rides/driver/7").header("Authorization", "Bearer " + token))
+        mvc.perform(get("/rides/driver/7").with(asUser("RIDER")))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(drivers, riders, rides);
     }

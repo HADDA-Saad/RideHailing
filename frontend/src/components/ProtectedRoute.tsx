@@ -4,15 +4,18 @@ import { useAuth } from '../auth/useAuth';
 import { Spinner } from './Spinner';
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, initializing } = useAuth();
+  const { user, initializing, error } = useAuth();
 
   if (initializing) {
     return <Spinner label="Checking your session…" />;
   }
 
-  if (!isAuthenticated) {
+  if (error) return <p role="alert">{error}</p>;
+
+  if (!user) {
     return <Navigate to="/login" replace />;
   }
 
+  if (!user.onboardingCompleted) return <Navigate to="/register" replace />;
   return <>{children}</>;
 }

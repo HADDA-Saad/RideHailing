@@ -36,6 +36,15 @@ public class DriverController {
         return DriverResponse.from(driver);
     }
 
+    @PatchMapping("/me/availability")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void availability(@AuthenticationPrincipal AuthenticatedUser user,
+                             @Valid @RequestBody Availability request) {
+        service.setAvailability(service.findByUserId(user.userId()).getId(), request.available());
+    }
+
+    record Availability(@jakarta.validation.constraints.NotNull Boolean available) {}
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('RIDER', 'DRIVER')")
     public DriverSummaryResponse findById(

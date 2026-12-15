@@ -32,10 +32,14 @@ public class RideServiceImpl implements RideService{
     }
 
     @Override
+    @Transactional
     public Ride requestRide(Long driverId, Long authenticatedUserId) {
         Rider rider = riderRepo.findByUserId(authenticatedUserId)
                 .orElseThrow(() -> new AccessDeniedException("Rider profile required"));
 
+        if (!driverRepo.existsById(driverId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Driver not found");
+        }
         Ride ride = new Ride();
         ride.setRiderId(rider.getId());
         ride.setDriverId(driverId);
@@ -84,10 +88,13 @@ public class RideServiceImpl implements RideService{
     public Ride completeRide(Long id, Long authenticatedUserId) {
         Driver driver = driverRepo.findByUserId(authenticatedUserId)
                 .orElseThrow(() -> new AccessDeniedException("Driver profile required"));
-        Ride ride = rideRepo.findById(id)
+        Ride ride = rideRepo.lockById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         if (!driver.getId().equals(ride.getDriverId())) {
             throw new AccessDeniedException("Ride is assigned to another driver");
+        }
+        if (ride.getStatus() != RideStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only an active ride can be completed");
         }
         ride.setStatus(RideStatus.COMPLETED);
         return rideRepo.save(ride);
@@ -96,5 +103,13 @@ public class RideServiceImpl implements RideService{
         Long id = profileId(userId, role);
         return role == Role.RIDER ? rideRepo.findByStatusAndRiderId(status, id)
                 : rideRepo.findByStatusAndDriverId(status, id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> activeRiderUserIds(Long driverId) {
+        return rideRepo.findByStatusAndDriverId(RideStatus.ACTIVE, driverId).stream()
+                .map(Ride::getRiderId).distinct().map(riderRepo::findById)
+                .flatMap(java.util.Optional::stream).map(Rider::getUserId).toList();
     }
 }

@@ -19,17 +19,19 @@ public class LocationConsumer {
     private final ObjectMapper objectMapper;
     private final SimpMessagingTemplate messagingTemplate;
     private final LocationProducer producer;
+    private final LocationRecipients recipients;
 
     public LocationConsumer(DriverLocationService service,
             RedisTemplate<String, String> redisTemplate,
             ObjectMapper objectMapper,
             SimpMessagingTemplate messagingTemplate,
-            LocationProducer producer) {
+            LocationProducer producer, LocationRecipients recipients) {
         this.service = service;
         this.redisTemplate = redisTemplate;
         this.messagingTemplate=messagingTemplate;
         this.objectMapper = objectMapper;
         this.producer = producer;
+        this.recipients = recipients;
     }
 
     @KafkaListener(topics = "driver-locations", groupId = "location-persistence")
@@ -41,15 +43,17 @@ public class LocationConsumer {
             String key = REDIS_PREFIX + req.driverId();
             redisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(savedLoc), Duration.ofHours(24));
 
-            messagingTemplate.convertAndSend("/topic/driver-locations",payload);
+            for (Long userId : recipients.forDriver(req.driverId())) {
+                messagingTemplate.convertAndSendToUser(userId.toString(), "/queue/driver-location", payload);
+            }
         } catch (Exception e) {
             sendToDlq(payload, e);
         }
     }
 
     private void sendToDlq(String payload, Exception cause) {
-        System.err.println("[DLQ] Unprocessable event: "
-                + cause.getMessage() + " | payload: " + payload);
+        org.slf4j.LoggerFactory.getLogger(LocationConsumer.class)
+                .warn("Sending location event to DLQ ({})", cause.getClass().getSimpleName());
         producer.publishToDlq(payload);
     }
 

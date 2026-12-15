@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface DriverLocationService {
     DriverLocation saveLocation(Long driverId, double lat, double lng);
+    DriverLocation getLatestForDriver(Long driverId, Long userId);
     DriverLocation getLatest(Long driverId);
     @PreAuthorize("hasRole('DRIVER')")
     void publishLocation(DriverLocationRequest request, Long userId);

@@ -22,13 +22,13 @@ public class DriverLocationController {
     }
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void ingestLocation(@RequestBody DriverLocationRequest request, @AuthenticationPrincipal AuthenticatedUser me) {
+    public void ingestLocation(@jakarta.validation.Valid @RequestBody DriverLocationRequest request, @AuthenticationPrincipal AuthenticatedUser me) {
         service.publishLocation(request, me.userId());
     }
 
     @GetMapping("/driver/{driverId}")
-    public DriverLocationResponse getLatest(@PathVariable Long driverId){
-        return DriverLocationResponse.from(service.getLatest(driverId));
+    public DriverLocationResponse getLatest(@PathVariable Long driverId, @AuthenticationPrincipal AuthenticatedUser me){
+        return DriverLocationResponse.from(service.getLatestForDriver(driverId, me.userId()));
     }
     @GetMapping("/history/{driverId}")
     List<DriverLocationResponse> getHistory(@PathVariable Long driverId, @AuthenticationPrincipal AuthenticatedUser me){

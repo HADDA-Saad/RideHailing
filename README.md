@@ -1,49 +1,49 @@
 # QuickRide
 
-QuickRide is a Java 21 and Spring Boot modular monolith with a React frontend. PostgreSQL stores business data, Redis stores sessions and latest locations, Kafka transports location events, and Keycloak manages identity.
+QuickRide is a ride-hailing application with Rider and Driver profiles, ride requests and completion, price estimates, and live driver location updates. The backend is a modular monolith built with Java 21, Spring Boot, and Spring Security. The frontend uses React, TypeScript, and Vite. PostgreSQL stores business data, Redis backs sessions and recent locations, and Kafka carries location events.
 
-## Start the development stack
+## Architecture
 
-1. Populate the keys in `.env.example` in your local `.env`. Preserve any existing database credential. Use distinct randomly generated values for `KC_DB_PASSWORD`, `KC_ADMIN_PASSWORD`, `BFF_SECRET`, and `PROVISIONING_SECRET`. Keep the file private.
-2. Run `docker compose up --build -d` from the repository root.
-3. Wait for `docker compose ps -a` to show that `configure` exited with status 0. Check backend readiness with `curl http://localhost:8080/actuator/health`.
-4. Open `http://localhost:3000`. Continue to Keycloak, register, and choose a Rider or Driver profile. Use separate accounts to exercise role-specific behavior. Sign-in uses the canonical development issuer `http://localhost:8180/realms/ridehailing`.
-
-The setup job can be rerun with `docker compose run --rm configure`. It reconciles the managed clients, scope, roles and permissions. Keycloak has its own PostgreSQL database. Keep Compose volumes and database backups when upgrading or rolling back.
-
-To run Vite separately, set `APP_ORIGIN=http://localhost:5173` for the backend and run `npm ci` and `npm run dev` in `frontend`. Keep localhost for the browser and proxy settings in this mode.
-
-## Manual single-instance check
-
-Open http://localhost:3000 in two independent browser profiles. Register and sign in through Keycloak, onboard one Rider and one Driver, then confirm that each dashboard shows the matching profile. In each browser's developer console, use this helper to exercise the API through the same-origin proxy:
-
-```js
-async function tripApi(path, method = 'GET', body) {
-  const headers = {};
-  if (method !== 'GET') {
-    const csrf = await fetch('/api/csrf').then(response => response.json());
-    headers[csrf.headerName] = csrf.token;
-    headers['Content-Type'] = 'application/json';
-  }
-  const response = await fetch('/api' + path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null };
-}
+```mermaid
+flowchart LR
+    Browser["React in the browser"] -->|"Same-origin API and STOMP"| Proxy["Nginx"]
+    Proxy --> App["Spring Boot modular monolith and BFF"]
+    Browser <-->|"OIDC redirects"| KC["Keycloak"]
+    App <-->|"Code exchange and token renewal"| KC
+    KC -->|"Back-channel logout"| App
+    App -->|"Sessions and recent locations"| Redis["Redis"]
+    App -->|"Profiles, rides and location history"| DB["Application PostgreSQL"]
+    App <-->|"Location events"| Kafka["Kafka"]
+    KC --> IdentityDB["Keycloak PostgreSQL"]
 ```
 
-1. As Driver, run `await tripApi('/drivers/me')` and note the profile's numeric `id`.
-2. As Rider, run `await tripApi('/rides', 'POST', { driverId: 1 })`, using that Driver ID. Note the returned ride ID.
-3. With the ride active, send a location as Driver using `await tripApi('/locations', 'POST', { driverId: 1, latitude: 36, longitude: 3 })`. Confirm the Rider dashboard shows the update.
-4. As Driver, run `await tripApi('/rides/1/complete', 'PATCH')` with the ride ID. Expect `200` and status `COMPLETED`. Repeating the action should return `409`.
-5. Click **Log out**, then navigate to http://localhost:3000/api/me and expect `401`. To verify live logout with an open socket and a second active ride, use the smoke command below.
+The browser signs in through Keycloak using the authorization code flow with PKCE. The backend-for-frontend (BFF) stores OAuth tokens server-side and authenticates browser requests with an HTTP-only session cookie. Mutations require CSRF protection, and the backend checks both role and resource ownership. The STOMP connection uses the same authenticated session and delivers location updates through private subscriptions.
 
-## Tests
+## Run locally
 
-- Run `mvn -B verify` from `backend`.
-- Run `npm ci`, `npm test`, `npm run typecheck`, and `npm run build` from `frontend`.
-- On an isolated development stack, run `docker compose run --rm configure python /config/check_permissions.py`.
-- From the repository root, load `KC_ADMIN_PASSWORD` into the process environment without echoing it. Set `KC_ADMIN_BASE=http://localhost:8180` and run `python keycloak/smoke.py`. This script creates test accounts and ride records. For live WebSockets, install `websocket-client==1.9.0` and set `SMOKE_WEBSOCKET=1`. Set `SMOKE_REFRESH_WAIT=260` to exercise concurrent renewal with the development token lifetime.
+1. Start Docker with Compose v2. In the repository root, populate an ignored `.env` using `.env.example`. Preserve any existing application database password. Set `DB_PASSWORD` and generate distinct values for `KC_DB_PASSWORD`, `KC_ADMIN_PASSWORD`, `BFF_SECRET`, and `PROVISIONING_SECRET`. The default local setup leaves email verification off. To enable it, set `VERIFY_EMAIL=true` and configure the SMTP fields.
+2. Run these commands from the repository root.
 
-See [Keycloak migration](docs/KEYCLOAK_MIGRATION.md) for endpoint policy, storage, data migration, and deployment considerations. See [Spring Security OAuth2 internals](docs/SPRING_SECURITY_OAUTH2_INTERNALS.md) for the filter and provider walkthrough.
+   ```bash
+   docker compose up --build -d
+   docker compose ps -a
+   curl http://localhost:8080/actuator/health
+   ```
+
+3. Wait for the `configure` job to exit successfully and for the backend health endpoint to report UP. Open [QuickRide](http://localhost:3000), select **Continue to sign in**, and use **Register** on the Keycloak page for a new account. Complete the Rider or Driver profile after signing in. Use **Log out** in QuickRide to end the session.
+
+Compose starts Keycloak at `http://localhost:8180` and gives it a separate PostgreSQL database. The `configure` job applies the versioned realm, clients and role permissions automatically. To reapply the configuration, run `docker compose run --rm configure`.
+
+## Verify the app
+
+| Check | Command and recorded result |
+|---|---|
+| Backend | `mvn -B verify` from `backend` ` 70 tests passed |
+| Frontend | `npm ci`, `npm test`, `npm run typecheck`, and `npm run build` from `frontend` ` 10 tests passed, type check and build passed |
+| Live Compose | The smoke test passed for login, onboarding, ride ownership, private location delivery, and both logout paths on one backend instance. |
+
+Multi-instance refresh coordination, distributed logout and socket closure, and logout during an in-flight refresh remain unverified. Compose is a local development setup.
+
+- [Migration guide, endpoint authorization matrix, and manual and automated smoke tests](docs/KEYCLOAK_MIGRATION.md)
+- [Spring Security OIDC, Redis session, token renewal, logout and STOMP internals](docs/SPRING_SECURITY_OAUTH2_INTERNALS.md)
+- [Frontend development](frontend/README.md) and [CI coverage with SonarQube Cloud](docs/sonarqube.md)

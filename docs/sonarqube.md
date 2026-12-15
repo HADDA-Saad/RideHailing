@@ -18,6 +18,10 @@ Tests can pass while leaving entire features untested. Coverage reveals those
 gaps; it does not prove that the tests make useful assertions. SonarQube can
 analyze source code without coverage, but coverage is included in this setup.
 
+The workflow runs the Maven and frontend test suites. The Keycloak and Redis
+Compose smoke tests run separately. See the
+[single-instance acceptance results](KEYCLOAK_MIGRATION.md#single-instance-acceptance-results).
+
 ## How the workflow fits together
 
 ```text

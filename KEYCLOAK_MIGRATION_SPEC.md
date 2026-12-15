@@ -1,6 +1,6 @@
 # QuickRide — Keycloak migration specification
 
-Status: agreed architecture, pending implementation and independent review. The current local repository is authoritative. Implement the full migration in the existing modular monolith, not a microservices migration. Preserve functionality and unrelated changes.
+> Historical design specification. Its requirements and acceptance targets predate the implementation. See the [migration guide](docs/KEYCLOAK_MIGRATION.md) for the implemented behavior, test results, and deferred checks.
 
 ## 0. Repository discovery and execution rules
 

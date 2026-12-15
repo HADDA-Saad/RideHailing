@@ -45,3 +45,5 @@ dist-ssr/
 *.tsbuildinfo
 coverage/
 .scannerwork/
+
+/keycloak/__pycache__/
